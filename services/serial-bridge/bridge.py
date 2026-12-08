@@ -69,12 +69,14 @@ is_mock_mode = False
 # so it can be pasted into Google Sheets as is (no formulas needed).
 TEST_LOG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_log.tsv")
 TEST_LOG_HEADER = ["#", "Time sent", "Report", "Delay (s)", "RSSI (dBm)", "GPS", "Position (lat, lng)",
-                   "GPS +/- (m)", "Distance (m)", "On dashboard", "Result", "Location / notes"]
+                   "GPS +/- (m)", "Distance (m)", "On dashboard", "Result",
+                   "Time received", "Report ID", "Node", "SNR (dB)", "Satellites", "Battery (%)",
+                   "Gateway (lat, lng)", "Location / notes"]
 
 # Gateway position for the distance column; set with --gateway-pos and remembered in this file.
 GATEWAY_POS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gateway_pos.txt")
 gateway_pos = None          # (lat, lng)
-last_gps_accuracy_m = None  # latest Kalman accuracy from telemetry
+latest_telemetry = {}       # node id -> latest accuracy, satellites and battery it reported
 last_incident_num = None    # to spot reports that never arrived
 LAST_KNOWN_PASS_S = 120     # a last-known position up to this old still counts as PASS
 
@@ -109,24 +111,31 @@ def sent_time_from_gps(sent_utc_ms, received_utc: datetime):
 
 
 def _read_test_rows():
-    """Data rows already in test_log.tsv (header and summary skipped)."""
+    """Data rows already in test_log.tsv (header and summary skipped).
+
+    Cells are matched by column name, so a log written with fewer columns is read correctly.
+    """
     rows = []
     if os.path.exists(TEST_LOG_PATH):
         with open(TEST_LOG_PATH, encoding="utf-8") as f:
             lines = f.read().splitlines()
+        header = lines[0].split("\t") if lines else []
         for line in lines[1:]:
             if not line.strip():
                 break  # blank line separates the summary
-            rows.append(line.split("\t"))
+            cells = dict(zip(header, line.split("\t")))
+            rows.append([cells.get(name, "") for name in TEST_LOG_HEADER])
     return rows
 
 
 def _summary_rows(rows):
-    def nums(col):
+    col = TEST_LOG_HEADER.index
+
+    def nums(name, source=rows):
         out = []
-        for r in rows:
+        for r in source:
             try:
-                out.append(float(r[col]))
+                out.append(float(r[col(name)]))
             except (ValueError, IndexError):
                 pass
         return out
@@ -135,9 +144,13 @@ def _summary_rows(rows):
         return f"{v:.{d}f}" if v is not None else "-"
 
     sent = len(rows)
-    received = sum(1 for r in rows if r[10] != "FAIL - not received")
-    passed = sum(1 for r in rows if r[10].startswith("PASS"))
-    delays, rssis, dists = nums(3), nums(4), nums(8)
+    received = sum(1 for r in rows if r[col("Result")] != "FAIL - not received")
+    passed = sum(1 for r in rows if r[col("Result")].startswith("PASS"))
+    # A negative delay means the laptop clock was wrong, so it is left out of the averages.
+    delays = [d for d in nums("Delay (s)") if d >= 0]
+    rssis = nums("RSSI (dBm)")
+    # A last-known position is not where the handheld was when it sent, so only live ones count.
+    dists = nums("Distance (m)", [r for r in rows if r[col("GPS")] == "LIVE"])
     return [
         ["Summary", "Reports sent", str(sent)],
         ["", "Reports received", str(received)],
@@ -160,11 +173,21 @@ def _write_test_log(rows):
             f.write("\t".join(r) + "\n")
 
 
-def note_telemetry_accuracy(payload: dict):
-    global last_gps_accuracy_m
+def upgrade_test_log():
+    """Rewrite an existing log with the current columns and summary."""
+    if os.path.exists(TEST_LOG_PATH):
+        _write_test_log(_read_test_rows())
+
+
+def note_telemetry(payload: dict):
+    """Remember what each handheld last reported; incident packets don't carry these."""
+    latest = latest_telemetry.setdefault(payload.get("id"), {})
     acc = payload.get("accuracyMeters")
     if payload.get("gpsFix") is not False and isinstance(acc, (int, float)):
-        last_gps_accuracy_m = acc
+        latest["accuracy"] = acc
+    for key in ("satellites", "batteryPercent"):
+        if payload.get(key) is not None:
+            latest[key] = payload[key]
 
 
 def record_test_row(data: dict, inc_data: dict, dashboard_clients: int):
@@ -180,13 +203,23 @@ def record_test_row(data: dict, inc_data: dict, dashboard_clients: int):
             inc_num = None
         if inc_num is not None and last_incident_num is not None and inc_num > last_incident_num + 1:
             for _ in range(min(inc_num - last_incident_num - 1, 20)):
-                rows.append([str(len(rows) + 1), "-", "-", "", "", "", "", "", "", "-", "FAIL - not received", ""])
+                lost = dict.fromkeys(TEST_LOG_HEADER, "")
+                lost.update({"#": str(len(rows) + 1), "Time sent": "-", "Report": "-",
+                             "On dashboard": "-", "Result": "FAIL - not received"})
+                rows.append(list(lost.values()))
                 print(f"{Fore.RED}TEST #{len(rows)}: report sent but NOT RECEIVED (lost){Style.RESET_ALL}", flush=True)
         if inc_num is not None:
             last_incident_num = inc_num
 
         now_utc = datetime.now(timezone.utc)
         sent_local, delay = sent_time_from_gps(inc_data.get("sentUtcMs"), now_utc)
+        if delay is not None and delay < 0:
+            logger.warning(f"Delay came out as {delay:.2f} s, so the laptop clock is behind. "
+                           "Sync the Windows clock; delay not recorded.")
+            delay = None
+        node = data.get("srcNode", "")
+        telem = latest_telemetry.get(node, {})
+        snr = data.get("snr")
         rssi = data.get("rssi")
         lat, lng = inc_data.get("lat"), inc_data.get("lng")
         has_pos = lat is not None and lng is not None
@@ -207,34 +240,44 @@ def record_test_row(data: dict, inc_data: dict, dashboard_clients: int):
         else:
             result = "FAIL - no GPS position"
 
-        row = [
-            str(len(rows) + 1),
-            (sent_local or now_utc.astimezone()).strftime("%Y-%m-%d %H:%M:%S"),
-            f"{inc_data.get('category', '')} / {inc_data.get('urgency', '')}",
-            f"{delay:.2f}" if delay is not None else "",
-            f"{rssi:.0f}" if isinstance(rssi, (int, float)) else "",
-            gps_label,
-            f"{lat:.6f}, {lng:.6f}" if has_pos else "NONE",
-            f"{last_gps_accuracy_m:.1f}" if live and last_gps_accuracy_m is not None else "",
-            f"{haversine_m(gateway_pos[0], gateway_pos[1], lat, lng):.1f}" if has_pos and gateway_pos else "",
-            "Yes" if on_dashboard else "No",
-            result,
-            "",
-        ]
+        accuracy = telem.get("accuracy")
+        values = {
+            "#": str(len(rows) + 1),
+            "Time sent": (sent_local or now_utc.astimezone()).strftime("%Y-%m-%d %H:%M:%S"),
+            "Report": f"{inc_data.get('category', '')} / {inc_data.get('urgency', '')}",
+            "Delay (s)": f"{delay:.2f}" if delay is not None else "",
+            "RSSI (dBm)": f"{rssi:.0f}" if isinstance(rssi, (int, float)) else "",
+            "GPS": gps_label,
+            "Position (lat, lng)": f"{lat:.6f}, {lng:.6f}" if has_pos else "NONE",
+            "GPS +/- (m)": f"{accuracy:.1f}" if live and accuracy is not None else "",
+            "Distance (m)": (f"{haversine_m(gateway_pos[0], gateway_pos[1], lat, lng):.1f}"
+                             if has_pos and gateway_pos else ""),
+            "On dashboard": "Yes" if on_dashboard else "No",
+            "Result": result,
+            "Time received": now_utc.astimezone().strftime("%Y-%m-%d %H:%M:%S"),
+            "Report ID": str(inc_data.get("id", "")),
+            "Node": node,
+            "SNR (dB)": f"{snr:.1f}" if isinstance(snr, (int, float)) else "",
+            "Satellites": str(telem.get("satellites", "")),
+            "Battery (%)": str(telem.get("batteryPercent", "")),
+            "Gateway (lat, lng)": f"{gateway_pos[0]:.6f}, {gateway_pos[1]:.6f}" if gateway_pos else "",
+        }
+        row = [values.get(name, "") for name in TEST_LOG_HEADER]
         rows.append(row)
         _write_test_log(rows)
 
         color = Fore.GREEN if result.startswith("PASS") else Fore.RED
         print(
-            f"{color}+---------------- TEST #{row[0]}: {result} ----------------+\n"
-            f"| Sent      : {row[1]}\n"
-            f"| Report    : {row[2]}\n"
-            f"| Delay     : {row[3] + ' s' if row[3] else '-- (no GPS time)'}\n"
-            f"| RSSI      : {row[4]} dBm\n"
-            f"| GPS       : {row[5]}\n"
-            f"| Position  : {row[6]}{'  +/-' + row[7] + ' m' if row[7] else ''}\n"
-            f"| Distance  : {row[8] + ' m from gateway' if row[8] else '-- (no position or --gateway-pos not set)'}\n"
-            f"| Dashboard : {row[9]}\n"
+            f"{color}+---------------- TEST #{values['#']}: {result} ----------------+\n"
+            f"| Report    : {values['Report ID']}  {values['Report']}  from {node}\n"
+            f"| Sent      : {values['Time sent']}\n"
+            f"| Delay     : {values['Delay (s)'] + ' s' if values['Delay (s)'] else '-- (no GPS time or clock wrong)'}\n"
+            f"| Signal    : RSSI {values['RSSI (dBm)']} dBm, SNR {values['SNR (dB)'] or '--'} dB\n"
+            f"| GPS       : {gps_label}, satellites {values['Satellites'] or '--'}\n"
+            f"| Position  : {values['Position (lat, lng)']}{'  +/-' + values['GPS +/- (m)'] + ' m' if values['GPS +/- (m)'] else ''}\n"
+            f"| Distance  : {values['Distance (m)'] + ' m from gateway' + ('' if live else ' (to last-known position)') if values['Distance (m)'] else '-- (no position or --gateway-pos not set)'}\n"
+            f"| Battery   : {values['Battery (%)'] or '--'} %\n"
+            f"| Dashboard : {values['On dashboard']}\n"
             f"+-----------------------------------------------------+{Style.RESET_ALL}",
             flush=True,
         )
@@ -355,7 +398,7 @@ async def serial_reader_task(port: str, baud: int):
                             coords_str = f" Lat={Fore.GREEN}{lat:.6f}{Style.RESET_ALL} Lng={Fore.GREEN}{lng:.6f}{Style.RESET_ALL} {Fore.GREEN}GPS=FIX{Style.RESET_ALL}{acc_str}{sats_str}"
                         else:
                             coords_str = ""
-                        note_telemetry_accuracy(payload)
+                        note_telemetry(payload)
                         batt_str = f" Batt={batt}%" if batt is not None else ""
                         logger.info(f"{Fore.BLUE}[LoRa Telemetry]{Style.RESET_ALL} Node={Fore.WHITE}{node}{Style.RESET_ALL} RSSI={rssi}dBm{coords_str}{batt_str}")
                     elif msg_type == "INCIDENT":
@@ -524,7 +567,7 @@ async def main():
     parser.add_argument("--ws-port", type=int, default=8080, help="WebSocket port (default: 8080)")
     parser.add_argument("--mock", action="store_true", help="Run with simulated LoRa packets")
     parser.add_argument("--gateway-pos", type=str, default=None,
-                        help='Gateway location "lat,lng" for the test distance column (remembered for later runs)')
+                        help='Gateway location "lat,lng" used to compute each report distance (remembered for later runs)')
     args = parser.parse_args()
 
     global gateway_pos
@@ -540,9 +583,14 @@ async def main():
         logger.error('--gateway-pos must look like "10.299312,123.876501"')
         return
     if gateway_pos:
-        logger.info(f"Gateway position for test distances: {gateway_pos[0]:.6f}, {gateway_pos[1]:.6f}")
+        logger.info(f"Gateway position for distances: {gateway_pos[0]:.6f}, {gateway_pos[1]:.6f}")
     else:
-        logger.warning('No gateway position set; test distance column stays empty. Use --gateway-pos "lat,lng"')
+        logger.warning('No gateway position set; distance column stays empty. Use --gateway-pos "lat,lng"')
+
+    try:
+        upgrade_test_log()
+    except OSError as ex:
+        logger.warning(f"Could not update test log: {ex}")
 
     port = args.port
     if not args.mock and not port:

@@ -12,12 +12,13 @@
 11	2026-11-22 16:43:31	relief-supplies / HIGH	0.73	-79	LIVE	10.299345, 123.876122	2.8	40.4	Yes	PASS	
 12	2026-11-22 16:44:48	medical-emergency / CRITICAL	0.71	-52	LIVE	10.299101, 123.876452	3.6	9.9	Yes	PASS	
 13	2026-11-22 16:45:07	structural-collapse / CRITICAL	0.72	-51	LIVE	10.299343, 123.876486	2.9	17.3	Yes	PASS	
+14	2026-11-23 12:29:32	medical-emergency / CRITICAL		-15	NONE	NONE			Yes	FAIL - no GPS position	
 
-Summary	Reports sent	13
-	Reports received	13
+Summary	Reports sent	14
+	Reports received	14
 	Packet delivery rate	100%
 	Average delay (s)	0.92
 	Max delay (s)	1.58
-	Average RSSI (dBm)	-47
+	Average RSSI (dBm)	-45
 	Max distance (m)	60.9
-	Tests passed	11 / 13
+	Tests passed	11 / 14

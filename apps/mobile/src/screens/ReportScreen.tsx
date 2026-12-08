@@ -24,15 +24,17 @@ import {
   UrgencyOption,
 } from '../constants/triage';
 import { createReport } from '../db/reportsRepository';
+import { reportSavedAlert } from '../sync/reportSavedAlert';
 import { Tactile3DButton, Tactile3DCard } from '../components/Tactile3D';
 import { useAppTheme } from '../theme/ThemeContext';
 import { EMERGENCY_COLORS, FONTS, RADII } from '../theme/tokens';
-import type { GpsReading, IncidentCategory, IncidentUrgency } from '../types/report';
+import type { GpsReading, IncidentCategory, IncidentUrgency, LocalReport } from '../types/report';
 import { getUtf8ByteLength, MAX_RAW_TEXT_BYTES, truncateToUtf8Bytes } from '../utils/utf8';
 
 interface ReportScreenProps {
   gps: GpsReading;
-  onReportSaved: () => void;
+  /** Uploads the new report if online. Resolves to null when offline. */
+  onReportSaved: (report: LocalReport) => Promise<{ ok: boolean; message: string } | null>;
 }
 
 type ReportStage = 1 | 2 | 3;
@@ -453,11 +455,10 @@ export function ReportScreen({ gps, onReportSaved }: ReportScreenProps) {
       setRawText('');
       setVictimCountText('1');
       goToStage(1);
-      onReportSaved();
-      Alert.alert(
-        'Report Saved Offline',
-        `ID #${saved.incidentIdNum} stored locally and queued for Cloud / BLE relay.`,
-      );
+      // The report is already saved, so a failed upload must not show as a save error.
+      const upload = await onReportSaved(saved).catch(() => null);
+      const { title, message } = reportSavedAlert(saved.incidentIdNum, upload);
+      Alert.alert(title, message);
     } catch (err) {
       Alert.alert('Save Error', err instanceof Error ? err.message : 'Failed to save report.');
     } finally {

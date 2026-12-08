@@ -4,6 +4,7 @@ import { useTheme } from '../../context'
 
 export interface ArchivedIncidentRecord {
   id: string
+  reportUuid?: string
   loggedAt: string | null
   category: string | null
   urgency: string | null

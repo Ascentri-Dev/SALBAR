@@ -26,6 +26,8 @@ from colorama import Fore, Style
 import serial
 import serial.tools.list_ports
 
+import supabase_store
+
 try:
     from websockets.asyncio.server import serve, ServerConnection  # type: ignore
     from websockets.exceptions import ConnectionClosed  # type: ignore
@@ -57,6 +59,20 @@ logger = logging.getLogger("SALBAR-Bridge")
 # Global connected WebSocket clients
 connected_clients: Set[WebSocketType] = set()
 client_locks: dict[Any, asyncio.Lock] = {}
+
+# Recent reports. A dashboard asks for them when it connects, so a refresh does not lose them.
+# Oldest first, one entry per report.
+MAX_HISTORY = 200
+incident_history: dict[str, dict] = {}
+
+# Permanent storage in Supabase. None until main() finds the keys in the repo's .env file.
+_HERE = os.path.dirname(os.path.abspath(__file__))
+ENV_PATH = os.path.join(_HERE, "..", "..", ".env")
+DB_QUEUE_PATH = os.path.join(_HERE, "db_queue.jsonl")
+HISTORY_RELOAD_S = 24 * 3600  # how far back the map reloads after a restart
+SYNC_RETRY_S = 15
+store: supabase_store.SupabaseStore | None = None
+sync_wake: asyncio.Event | None = None
 
 # Global serial handle & mode
 serial_conn = None
@@ -306,6 +322,106 @@ def find_esp32_port() -> str | None:
     return None
 
 
+def remember_incident(envelope: dict) -> str:
+    """Keep an incident for dashboards that connect later. Returns the JSON to broadcast."""
+    envelope.setdefault("timestamp", time.time())
+    key = str(supabase_store.ensure_report_uuid(envelope)["data"]["reportUuid"])
+    if key not in incident_history:
+        incident_history[key] = envelope
+        save_to_database(envelope)
+    while len(incident_history) > MAX_HISTORY:
+        del incident_history[next(iter(incident_history))]
+    return json.dumps(envelope)
+
+
+def save_to_database(envelope: dict):
+    if not store:
+        return
+    try:
+        store.save(envelope)
+    except Exception as ex:  # a storage problem must never stop a report reaching the dashboard
+        logger.error(f"Could not queue report for the database: {ex}")
+    if sync_wake:
+        sync_wake.set()
+
+
+def mark_dispatched(report_uuid: str, unit_id: str):
+    """Remember an approved dispatch, both for refreshes and in the database."""
+    now = time.time()
+    envelope = incident_history.get(report_uuid)
+    if envelope:
+        envelope["data"].update(status="DISPATCHED", assignedUnitId=unit_id, dispatchedAt=now)
+    if not store:
+        return
+    try:
+        store.save_dispatch(report_uuid, unit_id, now)
+    except Exception as ex:
+        logger.error(f"Could not queue dispatch for the database: {ex}")
+    if sync_wake:
+        sync_wake.set()
+
+
+def _merge_into_history(envelopes: list):
+    """Add saved reports to the in-memory history, keeping it in time order."""
+    merged = dict(incident_history)
+    for envelope in envelopes:
+        key = str(envelope["data"].get("reportUuid"))
+        # A copy received again has no status yet, so the saved one knows more.
+        if "status" not in (merged.get(key) or {}).get("data", {}):
+            merged[key] = envelope
+    newest = sorted(merged.items(), key=lambda item: item[1].get("timestamp", 0))[-MAX_HISTORY:]
+    incident_history.clear()
+    incident_history.update(newest)
+
+
+async def load_saved_history() -> bool:
+    """Reload the last day of reports. False if Supabase could not be reached."""
+    since = time.time() - HISTORY_RELOAD_S
+    _merge_into_history([e for e in store.queued_reports() if e.get("timestamp", 0) >= since])
+    try:
+        saved = await asyncio.to_thread(store.fetch, since, MAX_HISTORY)
+    except supabase_store.StoreError as ex:
+        logger.warning(f"Could not reload saved reports yet: {ex}")
+        return False
+    _merge_into_history(saved)
+    for envelope in saved:  # a dashboard may have asked before this finished
+        await broadcast_to_clients(json.dumps(envelope))
+    logger.info(f"Reloaded {len(saved)} report(s) from the database.")
+    return True
+
+
+async def archive_reply() -> dict:
+    """Every saved report for the archive screen, or this session's if the database is unreachable."""
+    records, source = [], "memory"
+    if store:
+        try:
+            records = await asyncio.to_thread(store.fetch)
+            source = "database"
+        except supabase_store.StoreError as ex:
+            logger.warning(f"Archive could not read the database: {ex}")
+    known = {r["data"].get("reportUuid") for r in records}
+    records += [e for key, e in incident_history.items() if key not in known]
+    records.sort(key=lambda e: e.get("timestamp", 0))
+    return {"type": "ARCHIVE", "source": source, "records": records}
+
+
+async def database_sync_task():
+    """Upload queued writes as they arrive, and keep retrying while there is no internet."""
+    history_loaded = False
+    while True:
+        sync_wake.clear()
+        try:
+            await asyncio.to_thread(store.flush)
+            if not history_loaded:
+                history_loaded = await load_saved_history()
+        except Exception as ex:
+            logger.error(f"Database sync failed: {ex}")
+        try:
+            await asyncio.wait_for(sync_wake.wait(), SYNC_RETRY_S)
+        except asyncio.TimeoutError:
+            pass
+
+
 async def broadcast_to_clients(message: str):
     """Send JSON payload to all connected dashboard frontend clients."""
     if not connected_clients:
@@ -419,6 +535,8 @@ async def serial_reader_task(port: str, baud: int):
                         logger.info(f"{Fore.MAGENTA}[Gateway Msg]{Style.RESET_ALL} {raw_str}")
 
                     # Forward directly to web dashboard
+                    if msg_type == "INCIDENT":
+                        raw_str = remember_incident(data)
                     delivered = await broadcast_to_clients(raw_str)
                     if msg_type == "INCIDENT":
                         record_test_row(data, data.get("data", {}), delivered or 0)
@@ -498,13 +616,18 @@ async def websocket_handler(websocket, path=None):
     client_ip = websocket.remote_address
     logger.info(f"{Fore.GREEN}Dashboard client connected: {client_ip}{Style.RESET_ALL} (Total: {len(connected_clients)})")
 
-    # Send current gateway status immediately upon connection
-    await safe_send(websocket, json.dumps({
-        "type": "GATEWAY_STATUS",
-        "connected": is_mock_mode or (serial_conn is not None and serial_conn.is_open),
-        "port": "MOCK_VIRTUAL_T3S3" if is_mock_mode else (active_port_name or "NONE"),
-        "timestamp": time.time()
-    }))
+    # Send current gateway status immediately upon connection.
+    # The cloud relay closes right after sending, so a failure here must still fall through
+    # to the read loop below or its report would be lost.
+    try:
+        await safe_send(websocket, json.dumps({
+            "type": "GATEWAY_STATUS",
+            "connected": is_mock_mode or (serial_conn is not None and serial_conn.is_open),
+            "port": "MOCK_VIRTUAL_T3S3" if is_mock_mode else (active_port_name or "NONE"),
+            "timestamp": time.time()
+        }))
+    except ConnectionClosed:
+        pass
 
     try:
         async for message in websocket:
@@ -517,10 +640,25 @@ async def websocket_handler(websocket, path=None):
                         f"ID={inc_data.get('id')} Cat={inc_data.get('category')} "
                         f"Urgency={inc_data.get('urgency')}"
                     )
-                    await broadcast_to_clients(message)
+                    await broadcast_to_clients(remember_incident(cmd_data))
+                    continue
+
+                if cmd_data.get("cmd") == "HISTORY":
+                    for envelope in list(incident_history.values()):
+                        await safe_send(websocket, json.dumps(envelope))
+                    continue
+
+                if cmd_data.get("cmd") == "ARCHIVE":
+                    await safe_send(websocket, json.dumps(await archive_reply()))
                     continue
 
                 logger.info(f"{Fore.YELLOW}[Dashboard Command Received]{Style.RESET_ALL} {message}")
+
+                # The database ID is for the bridge only; the gateway does not need it
+                report_uuid = cmd_data.pop("reportUuid", None)
+                if cmd_data.get("cmd") == "DISPATCH" and report_uuid:
+                    mark_dispatched(report_uuid, str(cmd_data.get("targetUnit", "")))
+                    message = json.dumps(cmd_data)
                 
                 # Forward command to gateway serial connection
                 if serial_conn and serial_conn.is_open:
@@ -603,6 +741,15 @@ async def main():
             logger.info(f"Auto-detected ESP32 serial port: {Fore.GREEN}{port}{Style.RESET_ALL}")
 
     is_mock_mode = args.mock
+
+    global store, sync_wake
+    store = supabase_store.from_env(ENV_PATH, DB_QUEUE_PATH)
+    if store:
+        sync_wake = asyncio.Event()
+        sync_task = asyncio.create_task(database_sync_task())  # noqa: F841 (keeps the task alive)
+        logger.info(f"Saving reports to Supabase ({store.url}); {store.pending()} write(s) waiting.")
+    else:
+        logger.warning("SUPABASE_URL / SUPABASE_SECRET_KEY not set in .env; reports are NOT saved.")
 
     # Start WebSocket server
     ws_server = await serve(websocket_handler, "0.0.0.0", args.ws_port)

@@ -14,6 +14,8 @@ export type IncidentStatus = 'UNASSIGNED' | 'PROPOSAL_PENDING' | 'DISPATCHED' | 
 
 export interface IncidentReport {
   id: string
+  /** unique database ID; `id` is only what is shown */
+  reportUuid?: string
   timestamp: string
   reportedAt: Date
   source: ReportSource

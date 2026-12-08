@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { useTheme } from '../../context'
 import { AuditTrailModal, type ArchivedIncidentRecord } from './AuditTrailModal'
+import { useArchive } from './useArchive'
 
 export interface IncidentArchiveScreenProps {
   className?: string
@@ -107,7 +108,13 @@ export function IncidentArchiveScreen({ className = '' }: IncidentArchiveScreenP
   const { theme } = useTheme()
   const isLight = theme === 'light'
 
-  const [records] = useState<ArchivedIncidentRecord[]>(DEFAULT_ARCHIVE_RECORDS)
+  const archive = useArchive()
+  const records = archive?.records.length ? archive.records : DEFAULT_ARCHIVE_RECORDS
+  const syncLabel = !archive
+    ? 'N/A'
+    : archive.source === 'database'
+      ? 'Saved in database'
+      : 'Database unreachable'
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<'ALL' | string>('ALL')
   const [selectedIncident, setSelectedIncident] = useState<ArchivedIncidentRecord | null>(null)
@@ -223,10 +230,10 @@ export function IncidentArchiveScreen({ className = '' }: IncidentArchiveScreenP
                 Archived Reports
               </span>
               <span className="text-lg sm:text-xl font-mono font-black leading-tight block">
-                N/A
+                {archive ? archive.records.length : 'N/A'}
               </span>
               <span className="text-[10px] text-[var(--text-secondary)] font-bold block truncate">
-                Sync Status: N/A
+                {`Sync Status: ${syncLabel}`}
               </span>
             </div>
           </div>
@@ -421,7 +428,7 @@ export function IncidentArchiveScreen({ className = '' }: IncidentArchiveScreenP
               <tbody className="divide-y divide-slate-200 dark:divide-[var(--border-subtle)]/40 font-sans">
                 {filteredRecords.map((item) => (
                   <tr
-                    key={item.id}
+                    key={item.reportUuid ?? item.id}
                     className={`transition-colors ${
                       isLight
                         ? 'hover:bg-slate-50'

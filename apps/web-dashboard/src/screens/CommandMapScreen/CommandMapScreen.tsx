@@ -21,7 +21,12 @@ export interface CommandMapScreenProps {
   setIncidents?: Dispatch<SetStateAction<IncidentReport[]>>
   responders?: FieldResponder[]
   setResponders?: Dispatch<SetStateAction<FieldResponder[]>>
-  sendDispatch?: (targetUnit: string, incidentId: string, notes?: string) => void
+  sendDispatch?: (
+    targetUnit: string,
+    incidentId: string,
+    notes?: string,
+    reportUuid?: string
+  ) => void
   className?: string
 }
 
@@ -250,7 +255,8 @@ export function CommandMapScreen({
   // Approve dispatch action
   const handleApproveDispatch = (incidentId: string, unitId: string) => {
     // Send downlink dispatch command via Gateway Serial Bridge over LoRa
-    sendDispatch(unitId, incidentId, 'Command approved: proceed to destination.')
+    const reportUuid = incidents.find((inc) => inc.id === incidentId)?.reportUuid
+    sendDispatch(unitId, incidentId, 'Command approved: proceed to destination.', reportUuid)
 
     setIncidents((prev) =>
       prev.map((inc) =>

@@ -5,6 +5,7 @@ import { CommandMapScreen, FleetManagementScreen, IncidentArchiveScreen } from '
 import { ThemeProvider } from './context'
 import { INITIAL_INCIDENTS, INITIAL_RESPONDERS } from './data/mockCadData'
 import type { IncidentReport, FieldResponder } from './types/cad'
+import { addIncident } from './data/incidents'
 import { useGatewayBridge, type LiveTelemetryUpdate } from './hooks/useGatewayBridge'
 import './App.css'
 
@@ -69,10 +70,7 @@ export function App() {
   }, [])
 
   const handleLiveIncident = useCallback((incomingInc: IncidentReport) => {
-    setIncidents((prev) => {
-      if (prev.some((i) => i.id === incomingInc.id)) return prev
-      return [incomingInc, ...prev]
-    })
+    setIncidents((prev) => addIncident(prev, incomingInc))
   }, [])
 
   const { connectionState, sendDispatch } = useGatewayBridge(handleLiveTelemetry, handleLiveIncident)

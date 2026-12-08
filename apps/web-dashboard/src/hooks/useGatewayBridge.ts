@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import type { IncidentReport, ResponderStatus } from '../types/cad'
+import { dispatchNumber, toIncidentReport } from '../data/incidents'
 
 export interface LiveTelemetryUpdate {
   id: string
@@ -16,12 +17,6 @@ export interface LiveTelemetryUpdate {
   status?: ResponderStatus
   fatigueScore?: number
   relayedReportsCount?: number
-}
-
-function formatAge(seconds?: number): string {
-  if (!seconds || seconds < 60) return `${seconds ?? 0} s`
-  if (seconds < 3600) return `${Math.round(seconds / 60)} min`
-  return `${Math.round(seconds / 3600)} h`
 }
 
 export interface GatewayConnectionState {
@@ -49,6 +44,8 @@ export function useGatewayBridge(
       wsRef.current = ws
 
       ws.onopen = () => {
+        // Get back the reports received before this page was opened or refreshed
+        ws.send(JSON.stringify({ cmd: 'HISTORY' }))
         setConnectionState((prev) => ({
           ...prev,
           isConnected: true,
@@ -89,35 +86,7 @@ export function useGatewayBridge(
           } else if (payload.type === 'INCIDENT' && payload.data) {
             setConnectionState((prev) => ({ ...prev, lastPacketTime: now }))
             if (onIncidentReceived) {
-              const inc: IncidentReport = {
-                id: payload.data.id || `INC-${Date.now().toString().slice(-4)}`,
-                timestamp: now.toLocaleTimeString(),
-                reportedAt: now,
-                source: payload.data.source || 'LORA_DIRECT',
-                rawText: payload.data.rawText || '',
-                detectedLanguage: 'Cebuano',
-                category: payload.data.category || 'trapped-persons',
-                urgency: payload.data.urgency || 'HIGH',
-                location: {
-                  name:
-                    payload.data.positionSource === 'last-known'
-                      ? `Last known position, ${formatAge(payload.data.positionAgeS)} old (${payload.srcNode || 'LoRa Node'})`
-                      : payload.data.lat === undefined
-                        ? `No GPS position (${payload.srcNode || 'LoRa Node'})`
-                        : `Site ${payload.srcNode || 'LoRa Node'}`,
-                  // 0,0 = no position at all; never substitute a fake default location
-                  lat: payload.data.lat ?? 0,
-                  lng: payload.data.lng ?? 0,
-                  gpsFix: payload.data.gpsFix !== false && payload.data.lat !== undefined,
-                  positionAgeS:
-                    payload.data.positionSource === 'last-known' ? payload.data.positionAgeS : 0,
-                },
-                victimCount: payload.data.victimCount || 0,
-                aiBriefing: `Field transmission received via gateway from terminal ${payload.srcNode || 'UNKNOWN'}.`,
-                recommendedUnitId: payload.srcNode || 'SAR-01',
-                status: 'UNASSIGNED',
-              }
-              onIncidentReceived(inc)
+              onIncidentReceived(toIncidentReport(payload))
             }
           }
         } catch (err) {
@@ -165,16 +134,16 @@ export function useGatewayBridge(
   }, [connect])
 
   const sendDispatch = useCallback(
-    (targetUnit: string, incidentId: string, notes?: string) => {
+    (targetUnit: string, incidentId: string, notes?: string, reportUuid?: string) => {
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        const numId = parseInt(incidentId.replace(/\D/g, ''), 10) || 1
         wsRef.current.send(
           JSON.stringify({
             cmd: 'DISPATCH',
             targetUnit,
-            incidentIdNum: numId,
+            incidentIdNum: dispatchNumber(incidentId),
             actionCode: 0,
             notes: notes || 'Proceed to coordinate',
+            reportUuid,
           })
         )
       }

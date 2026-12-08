@@ -126,12 +126,13 @@ function SalbarMobileShell() {
           {activeTab === 'report' ? (
             <ReportScreen
               gps={gps}
-              onReportSaved={() => {
-                void refreshOutbox().then(() => {
-                  if (network.canUseCloudRelay) {
-                    void sync.syncPendingViaCloud();
-                  }
-                });
+              onReportSaved={async (report) => {
+                await refreshOutbox();
+                if (!network.canUseCloudRelay) return null;
+                const result = await sync.retrySingleReport(report);
+                // Also flush any older reports still waiting in the outbox.
+                if (result.ok) void sync.syncPendingViaCloud();
+                return result;
               }}
             />
           ) : null}

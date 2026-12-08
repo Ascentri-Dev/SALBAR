@@ -7,6 +7,7 @@ A lightweight cloud endpoint that receives disaster reports directly from reside
 - **Public Ingestion API**: `POST /api/v1/incidents` endpoint accepting queued incident payloads from `apps/mobile`.
 - **De-duplication & Caching**: In-memory UUID buffer returning `409 Conflict` for duplicate submissions across dual-path relays.
 - **Live Bridge Forwarding**: Forwards accepted `INCIDENT` payloads to `services/serial-bridge` (`ws://localhost:8080`) for real-time display on `apps/web-dashboard`.
+- **Honest Failure**: Returns `503` when the bridge cannot be reached, so the phone keeps the report and retries. The bridge is what saves reports.
 
 ## Running Locally
 

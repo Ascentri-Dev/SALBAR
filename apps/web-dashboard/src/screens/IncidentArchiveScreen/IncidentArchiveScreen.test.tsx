@@ -1,5 +1,5 @@
-import { render, screen, fireEvent } from '@testing-library/react'
-import { describe, it, expect } from 'vitest'
+import { render, screen, fireEvent, act } from '@testing-library/react'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { IncidentArchiveScreen } from './IncidentArchiveScreen'
 import { ThemeProvider } from '../../context'
 
@@ -11,7 +11,62 @@ function renderScreen(props = {}) {
   )
 }
 
+/** Stands in for the bridge, so these tests never read the real database. */
+class FakeBridge {
+  static last: FakeBridge
+  sent: string[] = []
+  onopen: (() => void) | null = null
+  onmessage: ((event: { data: string }) => void) | null = null
+  constructor() {
+    FakeBridge.last = this
+  }
+  send(message: string) {
+    this.sent.push(message)
+  }
+  close() {}
+}
+
+const saved = (id: string, reportUuid: string, timestamp: number, data: object = {}) => ({
+  type: 'INCIDENT',
+  srcNode: 'MOBILE',
+  timestamp,
+  data: { id, reportUuid, category: 'flood-inundation', ...data },
+})
+
+function answer(source: 'database' | 'memory', records: object[]) {
+  act(() => {
+    FakeBridge.last.onopen?.()
+    FakeBridge.last.onmessage?.({ data: JSON.stringify({ type: 'ARCHIVE', source, records }) })
+  })
+}
+
 describe('Incident Archive and Audit History Screen', () => {
+  beforeEach(() => vi.stubGlobal('WebSocket', FakeBridge))
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('shows every saved report, newest first', () => {
+    renderScreen()
+    answer('database', [
+      saved('MOB-1', 'a', 1_796_000_000),
+      saved('MOB-2', 'b', 1_796_700_000, { status: 'DISPATCHED', assignedUnitId: 'SAR-01' }),
+    ])
+
+    expect(FakeBridge.last.sent).toEqual([JSON.stringify({ cmd: 'ARCHIVE' })])
+    expect(screen.queryByText('INC-N/A-01')).not.toBeInTheDocument()
+    const ids = screen.getAllByText(/^MOB-\d$/).map((cell) => cell.textContent)
+    expect(ids).toEqual(['MOB-2', 'MOB-1'])
+    expect(screen.getByText('SAR-01')).toBeInTheDocument()
+    expect(screen.getByText('ALL (2)')).toBeInTheDocument()
+    expect(screen.getByText('Sync Status: Saved in database')).toBeInTheDocument()
+  })
+
+  it('says so when the database cannot be reached', () => {
+    renderScreen()
+    answer('memory', [saved('MOB-1', 'a', 1_796_700_000)])
+
+    expect(screen.getByText('Sync Status: Database unreachable')).toBeInTheDocument()
+  })
+
   it('renders screen header, summary KPI cards with N/A, and table container', () => {
     renderScreen()
 

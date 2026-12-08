@@ -121,6 +121,9 @@ captures/
 .cxx/
 output.json
 
+# Reports waiting to be uploaded to Supabase (contains victims' messages and locations)
+db_queue.jsonl*
+
 # ------------------------------------------------------------------------------
 # Logs & Temporary Files
 # ------------------------------------------------------------------------------

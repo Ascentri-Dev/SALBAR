@@ -61,6 +61,9 @@ def to_dashboard_envelope(payload: Dict[str, Any]) -> Dict[str, Any]:
         "gpsFix": has_fix,
     }
 
+    if isinstance(payload.get("createdAtUtc"), (int, float)):
+        data_block["createdAtUtc"] = int(payload["createdAtUtc"])
+
     if has_fix:
         data_block["lat"] = float(lat)
         data_block["lng"] = float(lng)
@@ -162,6 +165,14 @@ class CloudRelayHandler(BaseHTTPRequestHandler):
 
         forwarded = forward_to_bridge(envelope, self.bridge_ws_url)
         inc_data = envelope["data"]
+        if not forwarded:
+            # The bridge saves reports. Without it, say so, and the phone keeps the report to retry.
+            with state_lock:
+                seen_ids.discard(report_id)
+                cached_incidents.remove(envelope)
+            self._send_json(503, {"error": "Command center is not reachable; try again later."})
+            return
+
         logger.info(
             f"{Fore.GREEN}[CLOUD RELAY]{Style.RESET_ALL} "
             f"ID={inc_data['id']} Cat={category} Urgency={urgency} "

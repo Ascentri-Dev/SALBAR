@@ -1,12 +1,18 @@
 import { useState } from 'react'
-import { Send, X, Cpu, CheckCircle2, AlertCircle } from 'lucide-react'
-import type { IncidentReport, FieldResponder } from '../../types/cad'
+import { Send, X, Cpu, CheckCircle2, AlertCircle, Building2 } from 'lucide-react'
+import type { DispatchAgencyId, IncidentReport, FieldResponder } from '../../types/cad'
+import { DISPATCH_AGENCIES, getRecommendedAgencies } from '../../data/agencies'
 import { useTheme } from '../../context'
 
 export interface HITLDispatchDrawerProps {
   incident: IncidentReport | null
   responders: FieldResponder[]
-  onApproveDispatch: (incidentId: string, unitId: string) => void
+  onApproveDispatch: (
+    incidentId: string,
+    unitId: string,
+    agencies: DispatchAgencyId[],
+    notes?: string
+  ) => void
   onRejectProposal: (incidentId: string) => void
   onClose: () => void
   className?: string
@@ -26,9 +32,17 @@ export function HITLDispatchDrawer({
   const defaultRecommendedUnit =
     responders.find((r) => r.id === incident?.recommendedUnitId) || responders[0]
 
+  const recommendedAgencies = incident
+    ? getRecommendedAgencies(incident.category, incident.urgency)
+    : (['DRRMO'] as DispatchAgencyId[])
+
   const [selectedUnitId, setSelectedUnitId] = useState<string>(
     defaultRecommendedUnit ? defaultRecommendedUnit.id : ''
   )
+  const [selectedAgencies, setSelectedAgencies] = useState<DispatchAgencyId[]>(
+    incident?.dispatchedAgencies?.length ? incident.dispatchedAgencies : recommendedAgencies
+  )
+  const [dispatchNotes, setDispatchNotes] = useState<string>(incident?.dispatchNotes ?? '')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isDispatchedSuccess, setIsDispatchedSuccess] = useState(
     incident ? incident.status === 'DISPATCHED' : false
@@ -39,10 +53,18 @@ export function HITLDispatchDrawer({
   const activeSelectedUnit =
     responders.find((r) => r.id === selectedUnitId) || defaultRecommendedUnit
 
+  const toggleAgency = (agencyId: DispatchAgencyId) => {
+    if (isDispatchedSuccess) return
+    setSelectedAgencies((prev) =>
+      prev.includes(agencyId) ? prev.filter((id) => id !== agencyId) : [...prev, agencyId]
+    )
+  }
+
   const handleApprove = () => {
+    if (selectedAgencies.length === 0) return
     setIsSubmitting(true)
     setTimeout(() => {
-      onApproveDispatch(incident.id, selectedUnitId)
+      onApproveDispatch(incident.id, selectedUnitId, selectedAgencies, dispatchNotes.trim() || undefined)
       setIsSubmitting(false)
       setIsDispatchedSuccess(true)
     }, 500)
@@ -194,6 +216,87 @@ export function HITLDispatchDrawer({
           </div>
         </div>
 
+        {/* Multi-Agency Department Selection */}
+        <div
+          className={`p-3 rounded-2xl border-2 border-[var(--tactile-border)] space-y-2 ${
+            isLight ? 'bg-slate-50/70' : 'bg-[var(--bg-base)]/40'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider font-heading text-[var(--accent-primary)]">
+              <Building2 size={13} />
+              <span>Responding Departments</span>
+            </div>
+            <span className="font-mono text-[10px] font-bold text-[var(--text-secondary)]">
+              {selectedAgencies.length} selected
+            </span>
+          </div>
+
+          {/* Core LGU & Emergency */}
+          <div className="space-y-1.5">
+            <div className="text-[9px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+              Core LGU &amp; Emergency
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {DISPATCH_AGENCIES.filter((a) => a.group === 'core').map((agency) => {
+                const isSelected = selectedAgencies.includes(agency.id)
+                const isRecommended = recommendedAgencies.includes(agency.id)
+                return (
+                  <button
+                    key={agency.id}
+                    type="button"
+                    disabled={isDispatchedSuccess}
+                    onClick={() => toggleAgency(agency.id)}
+                    title={`${agency.name} - ${agency.roleSummary}${isRecommended ? ' (Recommended)' : ''}`}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider salbar-tactile-sm cursor-pointer disabled:opacity-70 disabled:cursor-default ${
+                      isSelected
+                        ? 'bg-[var(--accent-primary)] text-white hover:border-[var(--tactile-border)]'
+                        : isLight
+                          ? 'bg-white text-slate-700 hover:text-[var(--accent-primary)]'
+                          : 'bg-[var(--bg-surface-elevated)] text-slate-200 hover:text-[var(--accent-primary)]'
+                    }`}
+                  >
+                    {agency.code}
+                    {isRecommended && !isSelected ? ' *' : ''}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* Humanitarian & Specialized */}
+          <div className="space-y-1.5">
+            <div className="text-[9px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+              Humanitarian &amp; Specialized
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {DISPATCH_AGENCIES.filter((a) => a.group === 'specialized').map((agency) => {
+                const isSelected = selectedAgencies.includes(agency.id)
+                const isRecommended = recommendedAgencies.includes(agency.id)
+                return (
+                  <button
+                    key={agency.id}
+                    type="button"
+                    disabled={isDispatchedSuccess}
+                    onClick={() => toggleAgency(agency.id)}
+                    title={`${agency.name} - ${agency.roleSummary}${isRecommended ? ' (Recommended)' : ''}`}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider salbar-tactile-sm cursor-pointer disabled:opacity-70 disabled:cursor-default ${
+                      isSelected
+                        ? 'bg-[var(--accent-primary)] text-white hover:border-[var(--tactile-border)]'
+                        : isLight
+                          ? 'bg-white text-slate-700 hover:text-[var(--accent-primary)]'
+                          : 'bg-[var(--bg-surface-elevated)] text-slate-200 hover:text-[var(--accent-primary)]'
+                    }`}
+                  >
+                    {agency.code}
+                    {isRecommended && !isSelected ? ' *' : ''}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+
         {/* Unit Assignment Selector */}
         <div className="space-y-1.5">
           <label
@@ -221,26 +324,64 @@ export function HITLDispatchDrawer({
           </select>
         </div>
 
+        {/* Optional Short Dispatch Directive */}
+        <div className="space-y-1.5">
+          <label
+            className={`text-[10px] font-bold uppercase tracking-wider font-heading ${
+              isLight ? 'text-slate-600' : 'text-slate-400'
+            }`}
+          >
+            Dispatch Note (Optional, sent to OLED)
+          </label>
+          <input
+            type="text"
+            value={dispatchNotes}
+            onChange={(e) => setDispatchNotes(e.target.value)}
+            disabled={isDispatchedSuccess}
+            maxLength={24}
+            placeholder="e.g. Bring rubber boat / ERUF"
+            className={`w-full px-4 py-1.5 rounded-full border-2 border-[var(--tactile-border)] text-xs font-mono transition-colors focus:outline-none focus:border-[var(--accent-primary)] disabled:opacity-70 ${
+              isLight
+                ? 'bg-white text-slate-900 placeholder:text-slate-400'
+                : 'bg-[var(--bg-base)] text-slate-100 placeholder:text-slate-500'
+            }`}
+          />
+        </div>
+
         {/* Action Buttons */}
         {isDispatchedSuccess ? (
-          <div className="p-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 flex items-center justify-between text-xs text-emerald-600 dark:text-emerald-400 font-sans font-bold">
-            <span className="flex items-center gap-1.5">
-              <CheckCircle2 size={16} /> Dispatched to {selectedUnitId} via LoRa Mesh
-            </span>
-            <button
-              type="button"
-              onClick={onClose}
-              className="text-xs hover:underline cursor-pointer"
-            >
-              Done
-            </button>
+          <div className="p-3 rounded-2xl border-2 border-[var(--tactile-border)] bg-emerald-500/10 flex flex-col gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 font-sans font-bold">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5">
+                <CheckCircle2 size={16} /> Dispatched to {selectedUnitId} via LoRa
+              </span>
+              <button
+                type="button"
+                onClick={onClose}
+                className="text-xs hover:underline cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+            {selectedAgencies.length > 0 && (
+              <div className="flex flex-wrap gap-1 pt-0.5">
+                {selectedAgencies.map((code) => (
+                  <span
+                    key={code}
+                    className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40"
+                  >
+                    {code}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         ) : (
           <div className="flex items-center gap-2 pt-1 font-sans">
             <button
               type="button"
               onClick={handleApprove}
-              disabled={isSubmitting}
+              disabled={isSubmitting || selectedAgencies.length === 0}
               className="flex-1 py-2.5 px-4 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] hover:border-[var(--tactile-border)] text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 salbar-tactile-btn cursor-pointer disabled:opacity-50"
             >
               <Send size={13} />

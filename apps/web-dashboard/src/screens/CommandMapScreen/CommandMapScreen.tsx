@@ -13,7 +13,8 @@ import {
   INITIAL_RESPONDERS,
   ROAD_HAZARDS,
 } from '../../data/mockCadData'
-import type { IncidentReport, FieldResponder } from '../../types/cad'
+import type { DispatchAgencyId, IncidentReport, FieldResponder } from '../../types/cad'
+import { formatLoRaDispatchNotes } from '../../data/agencies'
 import { useGatewayBridge, type LiveTelemetryUpdate } from '../../hooks/useGatewayBridge'
 
 export interface CommandMapScreenProps {
@@ -25,7 +26,8 @@ export interface CommandMapScreenProps {
     targetUnit: string,
     incidentId: string,
     notes?: string,
-    reportUuid?: string
+    reportUuid?: string,
+    agencies?: DispatchAgencyId[]
   ) => void
   className?: string
 }
@@ -252,11 +254,17 @@ export function CommandMapScreen({
     }
   }, [isFocusMode, isKpiOpen, isQueueOpen, setIsNavbarOpen])
 
-  // Approve dispatch action
-  const handleApproveDispatch = (incidentId: string, unitId: string) => {
+  // Approve dispatch action (with multi-agency department selection)
+  const handleApproveDispatch = (
+    incidentId: string,
+    unitId: string,
+    agencies: DispatchAgencyId[] = ['DRRMO'],
+    notes?: string
+  ) => {
     // Send downlink dispatch command via Gateway Serial Bridge over LoRa
     const reportUuid = incidents.find((inc) => inc.id === incidentId)?.reportUuid
-    sendDispatch(unitId, incidentId, 'Command approved: proceed to destination.', reportUuid)
+    const loraNotes = formatLoRaDispatchNotes(agencies, notes)
+    sendDispatch(unitId, incidentId, loraNotes, reportUuid, agencies)
 
     setIncidents((prev) =>
       prev.map((inc) =>
@@ -265,6 +273,8 @@ export function CommandMapScreen({
               ...inc,
               status: 'DISPATCHED',
               assignedUnitId: unitId,
+              dispatchedAgencies: agencies,
+              dispatchNotes: notes,
               dispatchedAt: new Date().toLocaleTimeString(),
             }
           : inc
@@ -291,6 +301,8 @@ export function CommandMapScreen({
               ...prev,
               status: 'DISPATCHED',
               assignedUnitId: unitId,
+              dispatchedAgencies: agencies,
+              dispatchNotes: notes,
             }
           : null
       )

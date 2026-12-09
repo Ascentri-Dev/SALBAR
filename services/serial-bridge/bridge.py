@@ -345,12 +345,15 @@ def save_to_database(envelope: dict):
         sync_wake.set()
 
 
-def mark_dispatched(report_uuid: str, unit_id: str):
+def mark_dispatched(report_uuid: str, unit_id: str, agencies=None):
     """Remember an approved dispatch, both for refreshes and in the database."""
     now = time.time()
     envelope = incident_history.get(report_uuid)
     if envelope:
-        envelope["data"].update(status="DISPATCHED", assignedUnitId=unit_id, dispatchedAt=now)
+        updates = {"status": "DISPATCHED", "assignedUnitId": unit_id, "dispatchedAt": now}
+        if isinstance(agencies, list) and agencies:
+            updates["dispatchedAgencies"] = agencies
+        envelope["data"].update(updates)
     if not store:
         return
     try:
@@ -654,10 +657,12 @@ async def websocket_handler(websocket, path=None):
 
                 logger.info(f"{Fore.YELLOW}[Dashboard Command Received]{Style.RESET_ALL} {message}")
 
-                # The database ID is for the bridge only; the gateway does not need it
+                # The database ID and agency list are for the bridge/dashboard; gateway uses compact notes
                 report_uuid = cmd_data.pop("reportUuid", None)
-                if cmd_data.get("cmd") == "DISPATCH" and report_uuid:
-                    mark_dispatched(report_uuid, str(cmd_data.get("targetUnit", "")))
+                agencies = cmd_data.pop("agencies", None)
+                if cmd_data.get("cmd") == "DISPATCH":
+                    if report_uuid:
+                        mark_dispatched(report_uuid, str(cmd_data.get("targetUnit", "")), agencies)
                     message = json.dumps(cmd_data)
                 
                 # Forward command to gateway serial connection

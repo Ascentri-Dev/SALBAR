@@ -50,11 +50,24 @@ export interface IncidentPayload {
   rawText: string
 }
 
+export type DispatchAgencyId =
+  | 'DRRMO'
+  | 'BDRRMC'
+  | 'BFP'
+  | 'PNP'
+  | 'EMS'
+  | 'PRC'
+  | 'PCG'
+  | 'DSWD'
+  | 'DPWH'
+  | 'UTIL'
+
 export interface DispatchCommand {
   cmd: 'DISPATCH'
   targetUnit: string
   incidentIdNum: number
   actionCode: number // 0 = ASSIGN, 1 = STANDBY, 2 = CANCEL
+  agencies?: DispatchAgencyId[]
   lat?: number
   lng?: number
   notes?: string

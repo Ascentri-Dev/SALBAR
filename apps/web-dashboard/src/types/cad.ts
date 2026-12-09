@@ -12,6 +12,18 @@ export type ReportSource = 'LORA_MESH_BLE' | 'LORA_DIRECT' | 'CLOUD_RELAY'
 
 export type IncidentStatus = 'UNASSIGNED' | 'PROPOSAL_PENDING' | 'DISPATCHED' | 'RESOLVED'
 
+export type DispatchAgencyId =
+  | 'DRRMO'
+  | 'BDRRMC'
+  | 'BFP'
+  | 'PNP'
+  | 'EMS'
+  | 'PRC'
+  | 'PCG'
+  | 'DSWD'
+  | 'DPWH'
+  | 'UTIL'
+
 export interface IncidentReport {
   id: string
   /** unique database ID; `id` is only what is shown */
@@ -37,6 +49,8 @@ export interface IncidentReport {
   recommendedUnitId: string
   status: IncidentStatus
   assignedUnitId?: string
+  dispatchedAgencies?: DispatchAgencyId[]
+  dispatchNotes?: string
   dispatchedAt?: string
 }
 

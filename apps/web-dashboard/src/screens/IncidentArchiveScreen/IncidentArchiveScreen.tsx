@@ -457,9 +457,21 @@ export function IncidentArchiveScreen({ className = '' }: IncidentArchiveScreenP
                       {item.locationName ?? 'N/A'}
                     </td>
 
-                    {/* Assigned Unit */}
+                    {/* Assigned Unit & Dispatched Departments */}
                     <td className="py-3.5 px-4 font-mono text-[var(--text-secondary)]">
-                      {item.assignedUnitId ?? 'N/A'}
+                      <div>{item.assignedUnitId ?? 'N/A'}</div>
+                      {item.dispatchedAgencies && item.dispatchedAgencies.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {item.dispatchedAgencies.map((code) => (
+                            <span
+                              key={code}
+                              className="px-1.5 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase bg-[var(--accent-primary)]/15 text-[var(--accent-primary)] border border-[var(--accent-primary)]/40"
+                            >
+                              {code}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </td>
 
                     {/* Status Pill */}

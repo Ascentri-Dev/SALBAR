@@ -15,12 +15,13 @@
 14	2026-11-23 12:29:32	medical-emergency / CRITICAL		-15	NONE	NONE			Yes	FAIL - no GPS position								
 15	2026-12-08 11:52:58	landslide-hazard / CRITICAL	-1.99	-59	LIVE	10.299205, 123.876429	2.5	3.4	Yes	PASS								
 16	2026-12-08 11:53:30	relief-supplies / MODERATE	-1.99	-62	LIVE	10.299176, 123.876376	1.9	8.9	Yes	PASS								
+17	2026-12-09 12:09:00	landslide-hazard / CRITICAL		-18	LIVE	10.295547, 123.880985	3.4	640.0	Yes	PASS	2026-12-09 12:08:58	INC-2026-001	SAR-01	10.5	6	12	10.299190, 123.876456	
 
-Summary	Reports sent	16
-	Reports received	16
+Summary	Reports sent	17
+	Reports received	17
 	Packet delivery rate	100%
 	Average delay (s)	0.92
 	Max delay (s)	1.58
-	Average RSSI (dBm)	-47
-	Max distance (m)	60.9
-	Tests passed	13 / 16
+	Average RSSI (dBm)	-45
+	Max distance (m)	640.0
+	Tests passed	14 / 17

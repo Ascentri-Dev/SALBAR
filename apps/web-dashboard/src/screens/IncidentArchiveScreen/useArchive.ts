@@ -29,6 +29,11 @@ function toRecord(envelope: any): ArchivedIncidentRecord {
     rawText: report.rawText || null,
     translation: null,
     assignedUnitId: report.assignedUnitId ?? null,
+    dispatchedAgencies: Array.isArray(envelope.data?.dispatchedAgencies)
+      ? envelope.data.dispatchedAgencies
+      : Array.isArray(envelope.data?.agencies)
+        ? envelope.data.agencies
+        : null,
     status: report.status,
     pathway: report.source,
     timeline: {

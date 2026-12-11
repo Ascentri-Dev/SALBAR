@@ -195,7 +195,6 @@ export function TacticalMap({
   hazards,
   selectedIncidentId,
   onSelectIncident,
-  onApproveDispatch,
   mapTileType = 'standard',
   isMapDark = true,
   className = '',
@@ -419,6 +418,20 @@ export function TacticalMap({
                     </p>
                   )}
 
+                  {/* Dispatched Agencies Summary (when assigned) */}
+                  {inc.dispatchedAgencies && inc.dispatchedAgencies.length > 0 && (
+                    <div className="relative z-10 flex flex-wrap gap-1 mb-2.5">
+                      {inc.dispatchedAgencies.map((code) => (
+                        <span
+                          key={code}
+                          className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase bg-[var(--accent-primary)]/15 text-[var(--accent-primary)] border border-[var(--accent-primary)]/40"
+                        >
+                          {code}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
                   {/* Action Dispatch Button */}
                   <div className="relative z-10 pt-2 border-t border-[var(--border-subtle)]">
                     {inc.status === 'RESOLVED' ? (
@@ -431,13 +444,14 @@ export function TacticalMap({
                         onClick={(e) => {
                           e.stopPropagation()
                           onSelectIncident(inc.id)
-                          if (inc.status !== 'DISPATCHED') {
-                            onApproveDispatch(inc.id, inc.recommendedUnitId)
-                          }
                         }}
                         className="w-full py-2.5 px-4 bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] hover:border-[var(--tactile-border)] text-white text-[11px] font-mono font-bold uppercase tracking-wider rounded-full flex items-center justify-center gap-2 salbar-tactile-btn cursor-pointer group"
                       >
-                        <span>{inc.status === 'DISPATCHED' ? 'View Live Dispatch' : 'Approve & Dispatch via LoRa'}</span>
+                        <span>
+                          {inc.status === 'DISPATCHED'
+                            ? 'View Dispatch Details'
+                            : 'Select Departments & Dispatch'}
+                        </span>
                         <ArrowRight size={13} className="group-hover:translate-x-0.5 transition-transform" />
                       </button>
                     )}

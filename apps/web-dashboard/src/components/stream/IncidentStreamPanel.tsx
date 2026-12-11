@@ -191,12 +191,26 @@ export function IncidentStreamPanel({
 
                 {/* Resident message snippet */}
                 <p
-                  className={`text-[11px] italic line-clamp-2 mb-2.5 leading-relaxed font-sans ${
+                  className={`text-[11px] italic line-clamp-2 mb-2 leading-relaxed font-sans ${
                     isLight ? 'text-slate-600' : 'text-slate-300'
                   }`}
                 >
                   "{inc.rawText}"
                 </p>
+
+                {/* Dispatched Department Badges */}
+                {inc.dispatchedAgencies && inc.dispatchedAgencies.length > 0 && (
+                  <div className="flex flex-wrap gap-1 mb-2">
+                    {inc.dispatchedAgencies.map((code) => (
+                      <span
+                        key={code}
+                        className="text-[9px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[var(--accent-primary)]/15 text-[var(--accent-primary)] border border-[var(--accent-primary)]/40"
+                      >
+                        {code}
+                      </span>
+                    ))}
+                  </div>
+                )}
 
                 {/* Footer metadata */}
                 <div

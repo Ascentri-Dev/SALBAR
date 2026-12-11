@@ -15,7 +15,7 @@ import {
   Coffee,
   SlidersHorizontal,
 } from 'lucide-react'
-import type { FieldResponder, ResponderStatus } from '../../types/cad'
+import type { FieldResponder, IncidentReport, ResponderStatus } from '../../types/cad'
 import type { ScreenId } from '../../types/navigation'
 import type { GatewayConnectionState } from '../../hooks/useGatewayBridge'
 import { useTheme } from '../../context'
@@ -25,6 +25,7 @@ export interface FleetManagementScreenProps {
   onSelectScreen?: (screenId: ScreenId) => void
   responders?: FieldResponder[]
   setResponders?: Dispatch<SetStateAction<FieldResponder[]>>
+  incidents?: IncidentReport[]
   connectionState?: GatewayConnectionState
   className?: string
 }
@@ -78,6 +79,7 @@ export function FleetManagementScreen({
   onSelectScreen,
   responders: externalResponders,
   setResponders: externalSetResponders,
+  incidents: externalIncidents,
   connectionState,
   className = '',
 }: FleetManagementScreenProps) {
@@ -632,20 +634,42 @@ export function FleetManagementScreen({
                 </div>
 
                 {/* Active Assignment Snippet */}
-                <div className="mb-5 flex-1">
-                  <div
-                    className={`p-3 rounded-2xl border-2 border-[var(--tactile-border)] text-xs text-[var(--text-secondary)] flex items-center justify-between ${
-                      isLight ? 'bg-slate-50' : 'bg-[var(--bg-base)]/40'
-                    }`}
-                  >
-                    <span>
-                      Assignment: {unit.assignedIncidentId ?? 'Standby'}
-                    </span>
-                    <span className="font-mono text-[10px] text-[var(--text-secondary)] font-bold">
-                      {unit.lastSeen ?? 'Awaiting Sync'}
-                    </span>
-                  </div>
-                </div>
+                {(() => {
+                  const assignedInc = unit.assignedIncidentId
+                    ? externalIncidents?.find((i) => i.id === unit.assignedIncidentId)
+                    : undefined
+                  const agencies = assignedInc?.dispatchedAgencies ?? []
+                  return (
+                    <div className="mb-5 flex-1">
+                      <div
+                        className={`p-3 rounded-2xl border-2 border-[var(--tactile-border)] text-xs text-[var(--text-secondary)] space-y-1.5 ${
+                          isLight ? 'bg-slate-50' : 'bg-[var(--bg-base)]/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span>
+                            Assignment: {unit.assignedIncidentId ?? 'Standby'}
+                          </span>
+                          <span className="font-mono text-[10px] text-[var(--text-secondary)] font-bold">
+                            {unit.lastSeen ?? 'Awaiting Sync'}
+                          </span>
+                        </div>
+                        {agencies.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {agencies.map((code) => (
+                              <span
+                                key={code}
+                                className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase bg-[var(--accent-primary)]/15 text-[var(--accent-primary)] border border-[var(--accent-primary)]/40"
+                              >
+                                {code}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })()}
 
                 {/* Commander Actions (Circular Pills) */}
                 <div className="flex items-center gap-2 pt-3 border-t border-slate-200 dark:border-[var(--border-subtle)]/60">

@@ -95,6 +95,7 @@ export function App() {
             onSelectScreen={setActiveScreen}
             responders={responders}
             setResponders={setResponders}
+            incidents={incidents}
             connectionState={connectionState}
           />
         )}

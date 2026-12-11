@@ -12,6 +12,7 @@ export interface ArchivedIncidentRecord {
   rawText: string | null
   translation: string | null
   assignedUnitId: string | null
+  dispatchedAgencies?: string[] | null
   status: string | null
   pathway: string | null
   timeline: {
@@ -50,7 +51,11 @@ export function AuditTrailModal({ incident, onClose }: AuditTrailModalProps) {
     {
       title: 'Commander Authorization',
       timestamp: incident.timeline.commanderAuthorization ?? 'N/A',
-      desc: `Dispatch confirmed and transmitted to ${incident.assignedUnitId ?? 'N/A'}.`,
+      desc: `Dispatch confirmed for ${
+        incident.dispatchedAgencies?.length
+          ? incident.dispatchedAgencies.join(', ')
+          : 'LGU Response'
+      } and transmitted to ${incident.assignedUnitId ?? 'N/A'}.`,
       icon: Shield,
     },
     {

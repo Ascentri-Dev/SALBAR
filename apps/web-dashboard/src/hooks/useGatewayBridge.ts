@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import type { IncidentReport, ResponderStatus } from '../types/cad'
+import type { DispatchAgencyId, IncidentReport, ResponderStatus } from '../types/cad'
 import { dispatchNumber, toIncidentReport } from '../data/incidents'
 
 export interface LiveTelemetryUpdate {
@@ -134,7 +134,13 @@ export function useGatewayBridge(
   }, [connect])
 
   const sendDispatch = useCallback(
-    (targetUnit: string, incidentId: string, notes?: string, reportUuid?: string) => {
+    (
+      targetUnit: string,
+      incidentId: string,
+      notes?: string,
+      reportUuid?: string,
+      agencies?: DispatchAgencyId[]
+    ) => {
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
         wsRef.current.send(
           JSON.stringify({
@@ -142,6 +148,7 @@ export function useGatewayBridge(
             targetUnit,
             incidentIdNum: dispatchNumber(incidentId),
             actionCode: 0,
+            agencies,
             notes: notes || 'Proceed to coordinate',
             reportUuid,
           })
